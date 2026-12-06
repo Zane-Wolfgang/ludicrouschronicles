@@ -481,3 +481,50 @@ window.tierFromUser    = tierFromUser;
   if (document.readyState==='loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();
+
+/* ── News lamp cord + dot: lit only while there is an unread post; pulling the cord
+      quiets it until a NEWER post arrives. Replaces the old "dismissed forever" flag
+      that the per-page scripts used. Tracks the same lc_news_seen list as news.html. ── */
+(function () {
+  var SEEN_KEY = 'lc_news_seen', CORD_KEY = 'lc_news_cord';
+  function rd(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }
+  function wr(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
+  try { localStorage.removeItem('news-dismissed'); } catch (_) {}   /* old flag: stop pages re-pulling it */
+
+  function idOf(it) { return it.filename || ((it.title || '') + '|' + (it.date || '')); }
+
+  function init() {
+    var cord = document.getElementById('cord-wrap');
+    var dot  = document.getElementById('news-dot');
+    if (!cord && !dot) return;
+    var latest = null;
+
+    function setLit(lit) {
+      if (cord) cord.classList.toggle('pulled', !lit);
+      if (dot)  dot.classList.toggle('off', !lit);
+    }
+    setLit(false);   /* quiet until we know there is something new */
+
+    if (cord) cord.addEventListener('click', function () {
+      if (latest) wr(CORD_KEY, latest);  /* latest = newest unread post */
+      setLit(false);
+    });
+
+    fetch('/_data/announcements-index.json', { cache: 'no-cache' })
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (items) {
+        if (!items || !items.length) return;
+                var raw = rd(SEEN_KEY);
+        if (raw === null) return;                      /* first-ever visit: nothing is "new" yet */
+        var seen; try { seen = new Set(JSON.parse(raw)); } catch (_) { return; }
+        var unread = items.some(function (it) { return !seen.has(idOf(it)); });
+        var pulledFor = rd(CORD_KEY);
+        var newestUnread = items.filter(function (it) { return !seen.has(idOf(it)); })[0];
+        if (newestUnread) latest = idOf(newestUnread);
+        if (unread && newestUnread && pulledFor !== latest) setLit(true);
+      })
+      .catch(function () {});
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
